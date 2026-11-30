@@ -1149,6 +1149,62 @@ func (c *DokployClient) UpdateTraefikConfig(appID, traefikConfig string) error {
 	return err
 }
 
+// UpdateTraefikFile writes one file through settings.updateTraefikFile.
+// An absolute path inside /etc/dokploy/traefik is created when it does not exist.
+// serverID targets a remote Dokploy server; an empty serverID writes on the local host.
+// The endpoint does not reload Traefik and does not modify any other file.
+func (c *DokployClient) UpdateTraefikFile(filePath, traefikConfig, serverID string) error {
+	payload := map[string]string{
+		"path":          filePath,
+		"traefikConfig": traefikConfig,
+	}
+	if serverID != "" {
+		payload["serverId"] = serverID
+	}
+	_, err := c.doRequest("POST", "settings.updateTraefikFile", payload)
+	return err
+}
+
+// ReadTraefikFile reads one file through settings.readTraefikFile.
+// A missing file returns ErrNotFound.
+func (c *DokployClient) ReadTraefikFile(filePath, serverID string) (string, error) {
+	endpoint := "settings.readTraefikFile?path=" + url.QueryEscape(filePath)
+	if serverID != "" {
+		endpoint += "&serverId=" + url.QueryEscape(serverID)
+	}
+
+	resp, err := c.doRequest("GET", endpoint, nil)
+	if err != nil {
+		if isMissingTraefikFile(err) {
+			return "", fmt.Errorf("%w: %s", ErrNotFound, err.Error())
+		}
+		return "", err
+	}
+
+	return parseTraefikFileContents(resp)
+}
+
+func parseTraefikFileContents(resp []byte) (string, error) {
+	trimmed := bytes.TrimSpace(resp)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return "", ErrNotFound
+	}
+
+	var content string
+	if err := json.Unmarshal(trimmed, &content); err != nil {
+		return "", fmt.Errorf("failed to parse traefik file response: %w", err)
+	}
+	if content == "" {
+		return "", ErrNotFound
+	}
+	return content, nil
+}
+
+func isMissingTraefikFile(err error) bool {
+	message := strings.ToLower(err.Error())
+	return strings.Contains(message, "no such file") || strings.Contains(message, "enoent")
+}
+
 // MoveApplication moves an application to a different environment.
 func (c *DokployClient) MoveApplication(appID, targetEnvironmentID string) (*Application, error) {
 	payload := map[string]string{

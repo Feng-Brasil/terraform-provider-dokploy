@@ -1,10 +1,13 @@
 package provider
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
+	"strings"
 
 	"github.com/feng-brasil/terraform-provider-dokploy/internal/client"
 	"github.com/hashicorp/terraform-plugin-framework/diag"
@@ -730,14 +733,15 @@ func parseJSONObjectList(raw string) ([]map[string]interface{}, error) {
 }
 
 func jsonAttrFrom(current types.String, raw interface{}) types.String {
-	if raw == nil {
-		if current.IsNull() || current.IsUnknown() {
+	encoded, absent := marshalJSONAttr(raw)
+	if absent {
+		// A nil map stored in an interface{} is not == nil, and json.Marshal
+		// turns it into the JSON literal null. Keep that out of state: the
+		// string "null" is not configuration, and Terraform then plans to
+		// clear every optional Swarm attribute that was left unset.
+		if current.IsNull() || current.IsUnknown() || jsonLiteralNull(current) {
 			return types.StringNull()
 		}
-		return current
-	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
 		return current
 	}
 	next := string(encoded)
@@ -748,6 +752,34 @@ func jsonAttrFrom(current types.String, raw interface{}) types.String {
 		return current
 	}
 	return types.StringValue(next)
+}
+
+func marshalJSONAttr(raw interface{}) ([]byte, bool) {
+	if raw == nil || isNilJSONValue(raw) {
+		return nil, true
+	}
+	encoded, err := json.Marshal(raw)
+	if err != nil || bytes.Equal(encoded, []byte("null")) {
+		return nil, true
+	}
+	return encoded, false
+}
+
+func isNilJSONValue(raw interface{}) bool {
+	value := reflect.ValueOf(raw)
+	switch value.Kind() {
+	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
+		return value.IsNil()
+	default:
+		return false
+	}
+}
+
+func jsonLiteralNull(current types.String) bool {
+	if current.IsNull() || current.IsUnknown() {
+		return false
+	}
+	return strings.TrimSpace(current.ValueString()) == "null"
 }
 
 func jsonSemanticallyEqual(left, right string) bool {
