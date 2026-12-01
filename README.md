@@ -17,6 +17,7 @@ This is a Terraform provider for [Dokploy](https://dokploy.com/), allowing you t
 - **Ports** - Manage port mappings for non-HTTP services
 - **Redirects** - Set up URL redirects and rewrites
 - **Registry** - Configure Docker registry credentials
+- **Traefik files** - Write one dynamic Traefik file, including middlewares, without restarting Traefik
 
 ### Data Sources
 - **GitHub Providers** - Query configured GitHub integrations
